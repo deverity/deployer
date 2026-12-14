@@ -87,7 +87,9 @@ copy /y target\%LINUX_TARGET%\release\deployer "%DIST%\deployer-linux-x64" >nul 
 :fim
 echo.
 echo == SHA256SUMS e assinatura ==
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; $d = Resolve-Path '%DIST%'; $l = Get-ChildItem -LiteralPath $d -File -Filter 'deployer-*' | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }; [IO.File]::WriteAllText((Join-Path $d 'SHA256SUMS'), (($l -join [char]10) + [char]10))" || goto :falha
+rem SHA-256 pelo .NET, sem o Get-FileHash: aberto a partir do PowerShell 7 (ex.: terminal do VS Code), o
+rem powershell 5.1 herda o PSModulePath do 7 e nao carrega o modulo onde o Get-FileHash fica.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; $d = Resolve-Path '%DIST%'; $sha = [Security.Cryptography.SHA256]::Create(); $l = Get-ChildItem -LiteralPath $d -File -Filter 'deployer-*' | Sort-Object Name | ForEach-Object { $s = [IO.File]::OpenRead($_.FullName); try { $h = $sha.ComputeHash($s) } finally { $s.Dispose() }; ([BitConverter]::ToString($h) -replace '-', '').ToLower() + '  ' + $_.Name }; [IO.File]::WriteAllText((Join-Path $d 'SHA256SUMS'), (($l -join [char]10) + [char]10))" || goto :falha
 type "%DIST%\SHA256SUMS"
 if not defined MINISIGN_KEY set "MINISIGN_KEY=%USERPROFILE%\.minisign\deployer.key"
 where minisign >nul 2>&1 || goto :sem_assinatura
