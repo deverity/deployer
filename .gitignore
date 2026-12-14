@@ -1,0 +1,11 @@
+/target
+/data
+*.db
+*.db-*
+/.playwright-mcp
+/target-*
+/ui/node_modules
+/ui/dist
+
+# Material interno (levantamento do Buddy da empresa): fica so local
+/docs/buddy/
