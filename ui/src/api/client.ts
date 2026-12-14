@@ -1,5 +1,6 @@
 // Cliente HTTP da API. Sessao por cookie (same-origin); erros viram ApiError com a mensagem do servidor.
 import { toast } from '@/lib/toast';
+import type { UpdateInfo, UpdateSettingsInput } from './types';
 
 export class ApiError extends Error {
   status: number;
@@ -116,3 +117,14 @@ export async function tryApi<T = unknown>(method: Method, path: string, body?: u
 
 /** Mensagem para mostrar de um erro qualquer. */
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Atualização do próprio deployer (só admin). install e rollback respondem 202 e o progresso vem em `job`. */
+export const updateApi = {
+  /** Estado guardado; não consulta o GitHub. */
+  get: () => api<UpdateInfo>('GET', '/api/update'),
+  /** Consulta o GitHub agora; falha vem em check_error (status 200). */
+  check: () => api<UpdateInfo>('POST', '/api/update/check'),
+  saveSettings: (body: UpdateSettingsInput) => api<UpdateInfo>('PUT', '/api/update/settings', body),
+  install: (version: string) => api<UpdateInfo>('POST', '/api/update/install', { version }),
+  rollback: (restoreDb: boolean) => api<UpdateInfo>('POST', '/api/update/rollback', { restore_db: restoreDb }),
+};

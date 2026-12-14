@@ -5,6 +5,7 @@ import { api, errMsg, setSetupCode, setUnauthorizedHandler } from '@/api/client'
 import type { AuthStatus, User } from '@/api/types';
 import { startEvents, stopEvents } from '@/lib/realtime';
 import { useCatalogStore } from './catalog';
+import { useUpdateStore } from './update';
 
 export type SessionMode = 'loading' | 'login' | 'setup' | 'app' | 'down';
 
@@ -32,6 +33,7 @@ export const useSessionStore = defineStore('session', () => {
   function stop() {
     stopEvents();
     useCatalogStore().reset();
+    useUpdateStore().reset();
     me.value = null;
   }
 

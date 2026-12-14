@@ -502,3 +502,81 @@ export interface DeployTarget {
   run_number: number | null;
   updated_at: string;
 }
+
+// ---------------------------------------------------------------- atualização do deployer (GET /api/update, só admin)
+/** Valor de configuração e de onde veio (variável de ambiente vence o arquivo). */
+export interface UpdateSetting { value: string; source: 'env' | 'file' | 'default' }
+
+export interface UpdateRelease {
+  /** "0.3.0" */
+  version: string;
+  /** "v0.3.0" */
+  tag: string;
+  name: string;
+  /** Markdown cru: mostrar como texto, nunca como HTML. */
+  notes: string;
+  published_at: string | null;
+  prerelease: boolean;
+  url: string;
+  installable: boolean;
+  /** Por que não dá para instalar (quando installable = false). */
+  reason: string | null;
+}
+
+export type UpdatePhase = 'downloading' | 'verifying' | 'backup' | 'restarting' | 'failed';
+
+export interface UpdateJob {
+  kind: 'install' | 'rollback';
+  /** Versão de destino. */
+  version: string;
+  phase: UpdatePhase;
+  downloaded: number;
+  total: number | null;
+  error: string | null;
+  started_at: string;
+}
+
+export interface UpdatePrevious {
+  version: string;
+  since: string;
+  /** Cópia do banco feita antes de sair dessa versão; null = sem cópia. */
+  backup_at: string | null;
+}
+
+export interface UpdateHistoryEntry {
+  at: string;
+  kind: 'update' | 'rollback' | 'auto_rollback';
+  from: string;
+  to: string;
+  ok: boolean;
+  message: string | null;
+}
+
+export interface UpdateInfo {
+  current: string;
+  platform: string;
+  /** Muda a cada reinício do processo. */
+  process_started_at: string;
+  /** Nome do binário desta plataforma; null = sem binário publicado. */
+  asset: string | null;
+  repo: UpdateSetting;
+  /** value SECRET_MASK quando há token. */
+  token: UpdateSetting;
+  checked_at: string | null;
+  check_error: string | null;
+  checking: boolean;
+  latest: string | null;
+  update_available: boolean;
+  /** Mais nova primeiro. */
+  releases: UpdateRelease[];
+  /** Motivos prontos para mostrar; com algum, instalar e voltar respondem 409. */
+  blockers: string[];
+  active_runs: number;
+  job: UpdateJob | null;
+  previous: UpdatePrevious | null;
+  /** Mais recente primeiro. */
+  history: UpdateHistoryEntry[];
+}
+
+/** Corpo de PUT /api/update/settings. token: SECRET_MASK mantém o salvo, '' apaga; repo '' volta ao padrão. */
+export interface UpdateSettingsInput { repo: string; token: string }

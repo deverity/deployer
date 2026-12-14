@@ -286,6 +286,9 @@ impl ConfigForm {
             token,
             extra_path: Some(extra_path),
             trusted_proxies,
+            // Editados na aba Atualizacoes (update/api.rs).
+            update_repo: previous.update_repo,
+            update_token: previous.update_token,
         })
     }
 }

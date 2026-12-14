@@ -5,6 +5,9 @@ rem Uso: build-release.bat [all|win|linux]   (padrao: all)
 rem   win    target\dist\deployer-windows-x64.exe   (cargo build --release)
 rem   linux  target\dist\deployer-linux-x64         (cargo zigbuild, alvo x86_64-unknown-linux-musl)
 rem   all    os dois; sem cargo-zigbuild/zig, gera so o do Windows e avisa
+rem No fim gera target\dist\SHA256SUMS e, com o minisign e a chave privada (MINISIGN_KEY, padrao
+rem %USERPROFILE%\.minisign\deployer.key), assina em SHA256SUMS.minisig: os arquivos da release que o
+rem deployer instala pela aba Atualizacoes. O target\dist e limpo a cada execucao.
 rem
 rem Requisitos: Rust (cargo), Node.js 20.19+ (npm). Para o Linux: cargo install cargo-zigbuild e o zig no PATH.
 rem Outra versao do Node sem mexer no PATH: set NODE_HOME=C:\caminho\do\node antes de rodar.
@@ -25,6 +28,16 @@ where npm >nul 2>&1 || (echo [erro] npm nao encontrado no PATH nem em NODE_HOME.
 for /f "tokens=1,2 delims=v." %%a in ('node -v') do set /a "NODE_NUM=%%a*100+%%b"
 for /f %%v in ('node -v') do echo Node %%v
 if %NODE_NUM% LSS 2019 echo [aviso] dependencias da interface pedem Node 20.19+; aponte NODE_HOME para uma versao mais nova.
+
+rem Versao do Cargo.toml: a release e publicada com a tag v<versao>.
+set "VERSAO="
+for /f "tokens=2 delims=#" %%a in ('cargo pkgid') do set "VERSAO=%%a"
+if not defined VERSAO (echo [erro] nao foi possivel ler a versao do Cargo.toml & exit /b 1)
+set "VERSAO=%VERSAO:deployer@=%"
+echo Deployer %VERSAO%
+
+rem Sem a chave publica embutida, o binario nao instala atualizacoes pelo app.
+findstr /r /v /c:"^untrusted comment:" /c:"^ *$" minisign.pub >nul 2>&1 || goto :sem_chave
 
 set "LINUX_TARGET=x86_64-unknown-linux-musl"
 set "DIST=target\dist"
@@ -54,6 +67,8 @@ rem A interface ja esta em ui\dist: o build.rs so embute, sem rodar o npm de nov
 set "DEPLOYER_SKIP_UI_BUILD=1"
 
 if not exist "%DIST%" mkdir "%DIST%"
+rem So o que esta execucao gerar: um binario velho no SHA256SUMS seria assinado como versao nova.
+del /q "%DIST%\deployer-*" "%DIST%\SHA256SUMS*" >nul 2>&1
 
 if /i "%ALVO%"=="linux" goto :linux
 echo.
@@ -71,10 +86,41 @@ copy /y target\%LINUX_TARGET%\release\deployer "%DIST%\deployer-linux-x64" >nul 
 
 :fim
 echo.
-echo == Pronto: %DIST% ==
-if exist "%DIST%\deployer-windows-x64.exe" for %%F in ("%DIST%\deployer-windows-x64.exe") do echo   %%~nxF  %%~zF bytes  %%~tF
-if exist "%DIST%\deployer-linux-x64" for %%F in ("%DIST%\deployer-linux-x64") do echo   %%~nxF  %%~zF bytes  %%~tF
+echo == SHA256SUMS e assinatura ==
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference = 'Stop'; $d = Resolve-Path '%DIST%'; $l = Get-ChildItem -LiteralPath $d -File -Filter 'deployer-*' | Sort-Object Name | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }; [IO.File]::WriteAllText((Join-Path $d 'SHA256SUMS'), (($l -join [char]10) + [char]10))" || goto :falha
+type "%DIST%\SHA256SUMS"
+if not defined MINISIGN_KEY set "MINISIGN_KEY=%USERPROFILE%\.minisign\deployer.key"
+where minisign >nul 2>&1 || goto :sem_assinatura
+if not exist "%MINISIGN_KEY%" goto :sem_assinatura
+echo Assinando com %MINISIGN_KEY% (pede a senha da chave)
+minisign -S -s "%MINISIGN_KEY%" -m "%DIST%\SHA256SUMS" -t "deployer v%VERSAO%" || goto :falha
+minisign -V -q -p minisign.pub -m "%DIST%\SHA256SUMS" || goto :chave_errada
+goto :resumo
+
+:sem_assinatura
+echo [aviso] SHA256SUMS sem assinatura: minisign fora do PATH ou chave %MINISIGN_KEY% inexistente.
+echo         Sem o SHA256SUMS.minisig a release nao instala pela aba Atualizacoes.
+
+:resumo
+echo.
+echo == Pronto: %DIST% - versao %VERSAO% ==
+for %%F in ("%DIST%\*") do echo   %%~nxF  %%~zF bytes
+echo.
+echo Publique no GitHub uma release com a tag v%VERSAO% e anexe todos os arquivos acima.
 exit /b 0
+
+:chave_errada
+echo.
+echo [erro] a assinatura nao confere com o minisign.pub do repositorio.
+echo        A chave em %MINISIGN_KEY% nao e a do minisign.pub: os deployers instalados recusariam a release.
+exit /b 1
+
+:sem_chave
+echo [erro] minisign.pub sem chave: o binario nao instalaria atualizacoes pelo app.
+echo        Gere o par de chaves uma vez e faca commit do minisign.pub:
+echo        minisign -G -f -p minisign.pub -s "%%USERPROFILE%%\.minisign\deployer.key"
+echo        Veja "Publicar uma versao" no README.
+exit /b 1
 
 :falha_ui
 popd

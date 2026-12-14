@@ -55,7 +55,9 @@ cargo build --release
 No Windows, `build-release.bat` faz o build de produção: compila a interface com `npm ci` e gera os binários em
 `target\dist` (`deployer-windows-x64.exe` e, com `cargo-zigbuild` e `zig` no PATH, `deployer-linux-x64` estático).
 Use `build-release.bat win` ou `build-release.bat linux` para gerar só um deles. Para usar outra instalação do Node sem
-mexer no PATH, defina `NODE_HOME` antes (ex.: `set NODE_HOME=C:\nodejs\node-v24`).
+mexer no PATH, defina `NODE_HOME` antes (ex.: `set NODE_HOME=C:\nodejs\node-v24`). Ele também gera o `SHA256SUMS` e a
+assinatura que os deployers instalados exigem para se atualizar (veja [Publicar uma versão](#publicar-uma-versão)).
+`deployer --version` mostra a versão do executável.
 
 ### Primeira execução (assistente)
 
@@ -819,6 +821,75 @@ O assistente gera `instalar-servico.ps1`, que registra a tarefa `Deployer` para 
   icacls 'C:\caminho\data\*' /grant 'DOMINIO\conta:F'
   ```
 
+## Atualização pelo app
+
+Em **Máquina → Atualizações**, o admin vê a versão em uso e as releases publicadas no GitHub, com as notas, e instala a
+que quiser. O deployer consulta o GitHub a cada 12 horas e marca o link Máquina quando há versão nova. Nada é instalado
+sem um admin pedir.
+
+Ao instalar, o deployer:
+
+1. baixa o binário da plataforma, o `SHA256SUMS` e a assinatura `SHA256SUMS.minisig`;
+2. confere a assinatura com a chave pública embutida no executável, o hash do binário e se o binário roda nesta máquina
+   dizendo ser a versão pedida;
+3. confere que não há execução em andamento (com execução rodando, a instalação fica bloqueada) e recusa execuções novas
+   até reiniciar;
+4. copia o banco e o `config.json` para `<dados>/updates/backups/`;
+5. guarda o executável atual ao lado dele como `<nome>.prev` (ex.: `deployer.prev.exe`), põe o novo no lugar e reinicia.
+   Fica fora do ar alguns segundos.
+
+**Voltar para a anterior**: o botão *Voltar para vX* troca pelo executável anterior guardado, sem baixar nada. O banco fica
+como está: as migrações só acrescentam tabelas e colunas, e a versão anterior ignora o que não conhece. Marque *Restaurar
+também o banco* para voltar à cópia feita na troca. Isso perde execuções, logs e alterações feitas depois, e pode pedir
+login de novo. Também dá para instalar qualquer versão da lista, inclusive mais antiga, desde que ela já tenha o atualizador.
+
+**Volta automática**: a versão nova fica em teste por 30 segundos depois de subir. Se cair nesse tempo, ou nem iniciar, o
+deployer põe a anterior de volta, restaura o banco da cópia e registra o motivo no histórico da aba.
+
+**Reinício**: o processo que o serviço inicia é um supervisor pequeno, que roda o servidor como processo filho (o mesmo
+executável). Para trocar de versão, o servidor sai e o supervisor sobe o executável novo. A tarefa agendada do Windows, a
+unit do systemd e a execução no console continuam iguais, e parar o serviço encerra os dois processos. O próprio
+supervisor só muda de versão quando o serviço ou a máquina reiniciam. Com `DEPLOYER_NO_SUPERVISOR=1` o servidor roda sem
+supervisor e não se atualiza pelo app.
+
+Requisitos:
+
+- A conta que roda o deployer precisa gravar na pasta do executável, porque o binário novo e o anterior ficam ao lado
+  dele. Sem essa permissão (ex.: em `C:\Program Files` ou `/usr/local/bin`), a aba mostra o bloqueio.
+- Acesso a `api.github.com` e ao download dos arquivos (`objects.githubusercontent.com`), com o proxy do sistema.
+- Repositório privado: informe na aba, ou em `DEPLOYER_UPDATE_TOKEN`, um token *fine-grained* só com leitura de
+  *Contents* do repositório. Outro repositório (ex.: um fork): campo Repositório ou `DEPLOYER_UPDATE_REPO`. As variáveis
+  de ambiente têm precedência sobre a aba. No GitHub Enterprise, aponte `DEPLOYER_UPDATE_API` para
+  `https://<servidor>/api/v3`.
+- A primeira versão com o atualizador é instalada à mão: troque o executável e reinicie o serviço. Daí em diante, pela aba.
+
+Ficam guardadas as 5 cópias do banco mais recentes, além das que a volta ainda usa. Com logs grandes, elas ocupam espaço
+na pasta de dados.
+
+## Publicar uma versão
+
+Para quem mantém o deployer. Uma vez só:
+
+1. Instale o minisign: `scoop install minisign`, ou baixe em https://github.com/jedisct1/minisign/releases e ponha no PATH.
+2. Gere o par de chaves, com uma senha:
+   ```bat
+   mkdir "%USERPROFILE%\.minisign"
+   minisign -G -f -p minisign.pub -s "%USERPROFILE%\.minisign\deployer.key"
+   ```
+3. Faça commit do `minisign.pub`: é a chave pública, embutida em todo build. Guarde a chave privada e a senha fora do
+   repositório, com backup. Sem elas, os deployers instalados não aceitam mais nenhuma release, e seria preciso trocar o
+   executável à mão em cada máquina. Para usar a chave em outro lugar, defina `MINISIGN_KEY`.
+
+A cada versão:
+
+1. Suba `version` no `Cargo.toml` (ex.: `0.2.0`) e faça commit.
+2. Rode `build-release.bat`. Ele limpa `target\dist`, gera os binários e o `SHA256SUMS`, pede a senha da chave, assina
+   (`SHA256SUMS.minisig`, com o comentário `deployer v0.2.0`) e confere a assinatura com o `minisign.pub` do repositório.
+3. No GitHub, crie a release com a tag `v0.2.0` e anexe todos os arquivos de `target\dist`. As notas da release aparecem
+   na aba Atualizações. Marque *pre-release* nas versões de teste: elas aparecem na lista, mas não contam como versão nova.
+
+A assinatura vale só para a versão assinada: uma release antiga republicada com tag nova é recusada.
+
 ## Desenvolvimento
 `cargo test` roda os testes de banco, runner e API.
 
@@ -846,6 +917,7 @@ src/
   pipelines/         pipelines, ações, variáveis e o webhook de push (webhook.rs)
   runs/              execuções, logs, mudanças (changeset.rs) e o executor:
     runner/          fila e grupos (mod.rs), processos (shell.rs), Teams/Telegram (notify.rs)
+  update/            atualização pelo app: releases do GitHub, assinatura, troca de binário e o supervisor
 build.rs             compila a interface e embute ui/dist
 ui/src/
   api/               cliente HTTP (client.ts) e tipos da API (types.ts, espelham os modelos Rust)

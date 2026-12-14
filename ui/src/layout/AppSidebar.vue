@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useCatalogStore } from '@/stores/catalog';
 import { useSessionStore } from '@/stores/session';
+import { useUpdateStore } from '@/stores/update';
 import { ROLE_PT } from '@/lib/format';
 import { theme, toggleTheme } from '@/lib/prefs';
 import AppIcon from '@/components/ui/AppIcon.vue';
@@ -13,7 +14,14 @@ import PasswordModal from '@/components/users/PasswordModal.vue';
 
 const catalog = useCatalogStore();
 const session = useSessionStore();
+const update = useUpdateStore();
 const route = useRoute();
+
+// Ponto de "atualização disponível" no link Máquina: uma busca quando um admin entra. Verificar e instalar
+// na aba Atualizações atualizam a mesma store; nada de consulta periódica aqui.
+watch(() => session.isAdmin, admin => {
+  if (admin && !update.info) update.load().catch(() => {});
+}, { immediate: true });
 
 const menuOpen = ref(false);
 const newProject = ref(false);
@@ -77,7 +85,10 @@ function menu(action: () => void) {
       <a class="nav-item" :class="{ active: route.name === 'users' }" href="#/admin/users"><AppIcon name="users" /><span class="nm">Usuários</span></a>
       <a class="nav-item" :class="{ active: route.name === 'integrations' }" href="#/admin/integrations"><AppIcon name="layers" /><span class="nm">Integrações</span></a>
       <a class="nav-item" :class="{ active: route.name === 'variables' }" href="#/admin/variables"><AppIcon name="key" /><span class="nm">Variáveis globais</span></a>
-      <a class="nav-item" :class="{ active: route.name === 'machine' }" href="#/admin/machine"><AppIcon name="terminal" /><span class="nm">Máquina</span></a>
+      <a class="nav-item" :class="{ active: route.name === 'machine' }" :href="update.available ? '#/admin/machine?tab=updates' : '#/admin/machine'">
+        <AppIcon name="terminal" /><span class="nm">Máquina</span>
+        <span v-if="update.available" class="nav-dot" title="Nova versão do deployer disponível"><span class="sr-only">(nova versão disponível)</span></span>
+      </a>
     </template>
 
     <div v-if="session.me" ref="foot" class="side-foot">

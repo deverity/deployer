@@ -626,6 +626,43 @@ ul.setup-warning { padding-left: 30px; }
 .setup-form .lead code { overflow-wrap: anywhere; }
 .setup-wizard ~ .toasts { z-index: 201; }
 
+/* Atualização do deployer (Máquina > Atualizações) e o ponto de "nova versão" na barra e na aba */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); flex-shrink: 0; }
+.upd-facts { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.upd-facts > div { display: grid; gap: 3px; min-width: 0; }
+.upd-facts code { font-size: 12.5px; }
+.upd-status { display: grid; gap: 6px; min-width: 0; }
+.upd-new { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: var(--r); background: var(--accent-soft); color: var(--accent-text); font-weight: 550; }
+.upd-checked { display: flex; align-items: center; gap: 7px; }
+.upd-checked .spin { width: 12px; height: 12px; }
+.upd-progress { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r); background: var(--panel-2); }
+.upd-progress:focus { outline: none; }
+.upd-progress:focus-visible { box-shadow: var(--ring); }
+.upd-phase { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.upd-bar { height: 8px; border-radius: 999px; background: var(--hover); overflow: hidden; }
+.upd-bar > span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .3s ease-out; }
+.upd-bar.indeterminate > span { width: 30%; animation: upd-slide 1.3s ease-in-out infinite; }
+@keyframes upd-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .upd-bar.indeterminate > span { width: 100%; opacity: .45; animation: none; } }
+.upd-error { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r); background: var(--err-soft); color: var(--err); }
+.upd-error p { color: var(--text-2); white-space: pre-wrap; }
+ul.upd-blockers { margin: 6px 0 0; padding-left: 20px; }
+.upd-prev { justify-content: space-between; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); }
+.upd-release { display: grid; gap: 8px; padding: 14px 20px; min-width: 0; }
+.upd-release + .upd-release { border-top: 1px solid var(--border-2); }
+.upd-release.current { background: var(--panel-2); }
+.upd-release .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
+.upd-name { color: var(--text-2); overflow-wrap: anywhere; }
+.upd-spacer { flex: 1; }
+.upd-release summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.upd-release summary:hover { color: var(--text); }
+.upd-notes { margin-top: 8px; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--text-2); }
+.upd-versions { white-space: nowrap; }
+.upd-msg { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.upd-modal-body { display: grid; gap: 12px; }
+.upd-modal-body p { margin: 0; }
+
 /* ------------------------------------------------------------------ responsivo */
 @media (max-width: 1080px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
