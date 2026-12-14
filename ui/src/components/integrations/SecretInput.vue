@@ -5,7 +5,8 @@ import { ref } from 'vue';
 import { SECRET_MASK } from '@/api/types';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
-const props = defineProps<{ stored: boolean; multiline?: boolean; placeholder?: string; name?: string }>();
+// inputId: id do campo, para o <label for> apontar para ele.
+const props = defineProps<{ stored: boolean; multiline?: boolean; placeholder?: string; name?: string; inputId?: string }>();
 const model = defineModel<string>({ required: true });
 
 const text = ref(model.value === SECRET_MASK ? '' : model.value);
@@ -35,8 +36,8 @@ const ph = () => (removed.value ? 'Será removido ao salvar' : keeping() ? 'Guar
 
 <template>
   <div class="secret">
-    <textarea v-if="multiline" v-model="text" class="mono" rows="6" spellcheck="false" autocomplete="off" :name="name" :placeholder="ph()" @input="onInput" />
-    <input v-else v-model="text" :type="show ? 'text' : 'password'" autocomplete="new-password" :name="name" :placeholder="ph()" @input="onInput" />
+    <textarea v-if="multiline" :id="inputId" v-model="text" class="mono" rows="6" spellcheck="false" autocomplete="off" :name="name" :placeholder="ph()" @input="onInput" />
+    <input v-else :id="inputId" v-model="text" :type="show ? 'text' : 'password'" autocomplete="new-password" :name="name" :placeholder="ph()" @input="onInput" />
     <button v-if="!multiline" type="button" class="btn icon ghost" :title="show ? 'Ocultar' : 'Mostrar'" @click="show = !show"><AppIcon :name="show ? 'lock' : 'key'" /></button>
     <template v-if="stored">
       <button v-if="!removed" type="button" class="btn sm danger" @click="remove">Remover</button>

@@ -8,6 +8,12 @@
 //!   DEPLOYER_TRUSTED_PROXIES proxies reversos confiaveis (IPs ou CIDRs separados por virgula)
 //!   No primeiro acesso, use o codigo de instalacao para criar o administrador.
 //!   O webhook de push (GitHub, GitLab, Gitea) e configurado em cada projeto.
+//!   DEPLOYER_UPDATE_REPO / DEPLOYER_UPDATE_TOKEN  origem das atualizacoes (aba Atualizacoes)
+//!   DEPLOYER_UPDATE_API      API do GitHub Enterprise (padrao https://api.github.com)
+//!   DEPLOYER_NO_SUPERVISOR=1 roda o servidor sem o supervisor (sem atualizar pelo app)
+//!
+//! `deployer --version` mostra a versao. Sem isso, o processo iniciado e o supervisor
+//! (update/supervisor.rs), que roda o servidor como processo filho.
 
 // Um modulo por dominio (modelo + banco + rotas + testes de cada assunto) e a infra compartilhada.
 mod activity;
@@ -17,14 +23,24 @@ mod pipelines;
 mod projects;
 mod runs;
 mod setup;
+mod update;
 mod users;
 
 use crate::setup::config::{self, Effective};
 use anyhow::Context;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 fn main() -> anyhow::Result<()> {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "--version" {
+        println!("{}", update::VERSION);
+        return Ok(());
+    }
+    // SAFETY: inicio do main, ainda single-thread.
+    let worker = unsafe { update::supervisor::take_worker_env() };
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -32,10 +48,11 @@ fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let data = config::data_dir(
-        std::env::args_os().skip(1),
-        std::env::var_os("DEPLOYER_DATA"),
-    )?;
+    let data = config::data_dir(args.iter().cloned(), std::env::var_os("DEPLOYER_DATA"))?;
+    if worker.is_none() && !update::supervisor::disabled() {
+        let code = update::supervisor::run(&data, &args)?;
+        std::process::exit(code);
+    }
     // A pasta guarda segredos em texto puro (banco e config.json): so o usuario do processo entra.
     config::secure_data_dir(&data)?;
     let running = config::resolve(&config::load(&data)?, &config::process_env);
@@ -49,13 +66,16 @@ fn main() -> anyhow::Result<()> {
         unsafe { std::env::set_var("PATH", path) };
     }
     config::remember_original_path(original.unwrap_or_default());
+    if worker.is_some() {
+        update::supervisor::exit_with_parent();
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
-        .block_on(run(data, running))
+        .block_on(run(data, running, worker))
 }
 
-async fn run(data: PathBuf, running: Effective) -> anyhow::Result<()> {
+async fn run(data: PathBuf, running: Effective, worker: Option<PathBuf>) -> anyhow::Result<()> {
     let addr = running.addr.value.clone();
     let nonempty = |value: &String| (!value.is_empty()).then(|| value.clone());
     let token = nonempty(&running.token.value);
@@ -85,6 +105,10 @@ async fn run(data: PathBuf, running: Effective) -> anyhow::Result<()> {
     let runner = runs::runner::Runner::new(db.clone(), events.clone())
         .with_public_url(nonempty(&running.public_url.value));
     runs::scheduler::spawn(db.clone(), runner.clone());
+    let supervised = worker.is_some();
+    let updater = update::Updater::for_process(data.clone(), worker, db.clone(), runner.clone());
+    updater.boot();
+    updater.spawn_checker();
     let app = infra::http::router(infra::http::AppState {
         db,
         events,
@@ -96,16 +120,32 @@ async fn run(data: PathBuf, running: Effective) -> anyhow::Result<()> {
     })
     .layer(axum::Extension(users::session::SecureSessionCookie(
         secure_cookie,
-    )));
+    )))
+    .layer(axum::Extension(updater.clone()));
 
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .with_context(|| format!("escutando em {addr}"))?;
-    tracing::info!("deployer em http://{addr}");
+    let listener = bind(&addr, supervised).await?;
+    tracing::info!("deployer {} em http://{addr}", update::VERSION);
+    updater.after_bind();
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .await?;
     Ok(())
+}
+
+/// Depois de trocar de versao, o servidor anterior acabou de sair: a porta pode levar um instante
+/// para ficar livre. Sob o supervisor, tenta por alguns segundos antes de desistir.
+async fn bind(addr: &str, retry: bool) -> anyhow::Result<tokio::net::TcpListener> {
+    let mut attempts = if retry { 20 } else { 1 };
+    loop {
+        match tokio::net::TcpListener::bind(addr).await {
+            Ok(listener) => return Ok(listener),
+            Err(error) if attempts > 1 && error.kind() == std::io::ErrorKind::AddrInUse => {
+                attempts -= 1;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            Err(error) => return Err(error).with_context(|| format!("escutando em {addr}")),
+        }
+    }
 }

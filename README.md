@@ -46,6 +46,16 @@ A interface tem **tema claro e escuro** (segue o sistema; troca pelo menu do usu
 o log tem cores ANSI, horário por linha, quebra de linha, copiar e baixar, e os modais salvam com `Ctrl+Enter` e fecham com `Esc`.
 
 ## Rodar
+
+Num servidor Linux, um comando baixa a última release e instala o deployer como serviço (veja
+[Instalação pelo script](#instalação-pelo-script)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deverity/deployer/master/install.sh | sudo sh
+```
+
+A partir do código-fonte:
+
 ```bash
 cargo build --release
 ./target/release/deployer
@@ -55,7 +65,9 @@ cargo build --release
 No Windows, `build-release.bat` faz o build de produção: compila a interface com `npm ci` e gera os binários em
 `target\dist` (`deployer-windows-x64.exe` e, com `cargo-zigbuild` e `zig` no PATH, `deployer-linux-x64` estático).
 Use `build-release.bat win` ou `build-release.bat linux` para gerar só um deles. Para usar outra instalação do Node sem
-mexer no PATH, defina `NODE_HOME` antes (ex.: `set NODE_HOME=C:\nodejs\node-v24`).
+mexer no PATH, defina `NODE_HOME` antes (ex.: `set NODE_HOME=C:\nodejs\node-v24`). Ele também gera o `SHA256SUMS` e a
+assinatura que os deployers instalados exigem para se atualizar (veja [Publicar uma versão](#publicar-uma-versão)).
+`deployer --version` mostra a versão do executável.
 
 ### Primeira execução (assistente)
 
@@ -782,6 +794,74 @@ if echo "$DEPLOYER_CHANGED_FILES" | grep -q ' composer.lock$'; then composer ins
 
 ## Linux como serviço (systemd)
 
+### Instalação pelo script
+
+Num servidor Linux x86_64 com systemd, o `install.sh` baixa a última release estável do GitHub e instala o deployer
+como serviço:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deverity/deployer/master/install.sh | sudo sh
+```
+
+No fim, ele mostra o endereço e o código de instalação do [primeiro acesso](#primeira-execução-assistente). O script:
+
+1. consulta a release, baixa o `deployer-linux-x64` e o `SHA256SUMS` e confere o hash e a versão que o binário informa;
+2. cria a conta `deployer`, se ela não existir, com home em `/home/deployer`. As ações dos pipelines rodam com essa
+   conta, então as chaves SSH e as credenciais Git ficam nela;
+3. instala o executável em `/opt/deployer`, pasta da conta, para o [atualizador do app](#atualização-pelo-app) poder
+   trocá-lo;
+4. cria a pasta de dados `/var/lib/deployer` (`700`), o arquivo de variáveis `/etc/deployer/deployer.env` (`600`, do
+   root) e a unit `/etc/systemd/system/deployer.service`;
+5. ativa e inicia o serviço e confere se ele ficou de pé.
+
+As opções vão depois de `sh -s --`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/deverity/deployer/master/install.sh | sudo sh -s -- --version 0.2.0 --addr 127.0.0.1:8099
+```
+
+| Opção | Padrão | Para quê |
+|---|---|---|
+| `--version X.Y.Z` | última release estável | versão a instalar, inclusive pre-release ou mais antiga |
+| `--user NOME` | `deployer` | conta que roda o serviço; é criada se não existir |
+| `--dir PASTA` | `/opt/deployer` | pasta só do executável, que precisa ser da conta (não use `/usr/local/bin`) |
+| `--data PASTA` | `/var/lib/deployer` | pasta de dados |
+| `--addr IP:PORTA` | `0.0.0.0:8099` | endereço de escuta, gravado no `deployer.env` como `DEPLOYER_ADDR` |
+| `--repo DONO/NOME` | `deverity/deployer` | repositório das releases (ex.: um fork) |
+
+**Repositório privado**: use um token *fine-grained* só com leitura de *Contents* do repositório, para baixar o script
+e a release. O script guarda o token no `deployer.env` (`DEPLOYER_UPDATE_TOKEN`), e o atualizador do app passa a usá-lo:
+
+```bash
+read -rs TOKEN   # cole o token; assim ele não fica no histórico do shell
+curl -fsSL -H "Authorization: token $TOKEN" https://raw.githubusercontent.com/deverity/deployer/master/install.sh | sudo GITHUB_TOKEN="$TOKEN" sh
+```
+
+**Rodar de novo** troca o executável pela versão pedida e mantém os dados, o `config.json` e o `deployer.env`. A conta
+e as pastas que não forem informadas vêm da unit instalada, inclusive de uma feita à mão como a do exemplo abaixo. Se a
+versão nova não ficar de pé, o script põe a anterior de volta. Quando a versão instalada é mais nova que a última
+estável (ex.: uma pre-release), ele só troca o executável com `--version`. Depois da instalação, o caminho normal para
+atualizar é a aba [Atualizações](#atualização-pelo-app).
+
+Ajustes:
+
+- Variáveis do serviço (`DEPLOYER_PUBLIC_URL`, `DEPLOYER_ADDR` etc.) ficam em `/etc/deployer/deployer.env`. Depois de
+  mudar, rode `sudo systemctl restart deployer`. Elas valem mais que o `config.json` e que os campos da interface.
+- Outras mudanças na unit: `sudo systemctl edit deployer`. O script reescreve a `deployer.service` ao rodar de novo
+  (guarda a anterior em `deployer.service.bak`), mas não mexe nesses ajustes.
+- Firewall: libere a porta (ex.: `sudo ufw allow 8099/tcp`), ou deixe o deployer só local, com
+  `--addr 127.0.0.1:8099`, atrás de um [proxy reverso](#atrás-de-proxy-reverso-https).
+
+Para remover:
+
+```bash
+sudo systemctl disable --now deployer
+sudo rm /etc/systemd/system/deployer.service && sudo systemctl daemon-reload
+sudo rm -r /opt/deployer /etc/deployer   # /var/lib/deployer tem o banco: apague só se não precisar mais
+```
+
+### Unit manual
+
 Use uma conta dedicada, como `deployer` neste exemplo, com acesso de escrita à pasta de dados e acesso às chaves SSH e credenciais Git usadas nas ações. Os segredos podem ser salvos pelo assistente no `config.json` da pasta indicada por `--data`.
 
 ```ini
@@ -819,6 +899,82 @@ O assistente gera `instalar-servico.ps1`, que registra a tarefa `Deployer` para 
   icacls 'C:\caminho\data\*' /grant 'DOMINIO\conta:F'
   ```
 
+## Atualização pelo app
+
+Em **Máquina → Atualizações**, o admin vê a versão em uso e as releases publicadas no GitHub, com as notas, e instala a
+que quiser. O deployer consulta o GitHub a cada 12 horas e marca o link Máquina quando há versão nova. Nada é instalado
+sem um admin pedir.
+
+Ao instalar, o deployer:
+
+1. baixa o binário da plataforma, o `SHA256SUMS` e a assinatura `SHA256SUMS.minisig`;
+2. confere a assinatura com a chave pública embutida no executável, o hash do binário e se o binário roda nesta máquina
+   dizendo ser a versão pedida;
+3. confere que não há execução em andamento (com execução rodando, a instalação fica bloqueada) e recusa execuções novas
+   até reiniciar;
+4. copia o banco e o `config.json` para `<dados>/updates/backups/`;
+5. guarda o executável atual ao lado dele como `<nome>.prev` (ex.: `deployer.prev.exe`), põe o novo no lugar e reinicia.
+   Fica fora do ar alguns segundos.
+
+**Voltar para a anterior**: o botão *Voltar para vX* troca pelo executável anterior guardado, sem baixar nada. O banco fica
+como está: as migrações só acrescentam tabelas e colunas, e a versão anterior ignora o que não conhece. Marque *Restaurar
+também o banco* para voltar à cópia feita na troca. Isso perde execuções, logs e alterações feitas depois, e pode pedir
+login de novo. Também dá para instalar qualquer versão da lista, inclusive mais antiga, desde que ela já tenha o atualizador.
+
+**Volta automática**: a versão nova fica em teste por 30 segundos depois de subir. Se cair nesse tempo, ou nem iniciar, o
+deployer põe a anterior de volta, restaura o banco da cópia e registra o motivo no histórico da aba.
+
+**Reinício**: o processo que o serviço inicia é um supervisor pequeno, que roda o servidor como processo filho (o mesmo
+executável). Para trocar de versão, o servidor sai e o supervisor sobe o executável novo. A tarefa agendada do Windows, a
+unit do systemd e a execução no console continuam iguais, e parar o serviço encerra os dois processos. O próprio
+supervisor só muda de versão quando o serviço ou a máquina reiniciam. Com `DEPLOYER_NO_SUPERVISOR=1` o servidor roda sem
+supervisor e não se atualiza pelo app.
+
+Requisitos:
+
+- A conta que roda o deployer precisa gravar na pasta do executável, porque o binário novo e o anterior ficam ao lado
+  dele. Sem essa permissão (ex.: em `C:\Program Files` ou `/usr/local/bin`), a aba mostra o bloqueio.
+- Acesso a `api.github.com` e ao download dos arquivos (`objects.githubusercontent.com`), com o proxy do sistema.
+- Repositório privado: informe na aba, ou em `DEPLOYER_UPDATE_TOKEN`, um token *fine-grained* só com leitura de
+  *Contents* do repositório. Outro repositório (ex.: um fork): campo Repositório ou `DEPLOYER_UPDATE_REPO`. As variáveis
+  de ambiente têm precedência sobre a aba. No GitHub Enterprise, aponte `DEPLOYER_UPDATE_API` para
+  `https://<servidor>/api/v3`.
+- A primeira versão com o atualizador é instalada à mão: troque o executável e reinicie o serviço. No Linux, o
+  [install.sh](#instalação-pelo-script) faz isso, inclusive numa instalação feita com a unit manual. Daí em diante, pela
+  aba.
+
+Ficam guardadas as 5 cópias do banco mais recentes, além das que a volta ainda usa. Com logs grandes, elas ocupam espaço
+na pasta de dados.
+
+## Publicar uma versão
+
+Para quem mantém o deployer. Uma vez só:
+
+1. Instale o minisign: `scoop install minisign`, ou baixe em https://github.com/jedisct1/minisign/releases e ponha no PATH.
+2. Gere o par de chaves, com uma senha:
+   ```bat
+   mkdir "%USERPROFILE%\.minisign"
+   minisign -G -f -p minisign.pub -s "%USERPROFILE%\.minisign\deployer.key"
+   ```
+3. Faça commit do `minisign.pub`: é a chave pública, embutida em todo build. Guarde a chave privada e a senha fora do
+   repositório, com backup. Sem elas, os deployers instalados não aceitam mais nenhuma release, e seria preciso trocar o
+   executável à mão em cada máquina. Para usar a chave em outro lugar, defina `MINISIGN_KEY`.
+
+A cada versão:
+
+1. Suba `version` no `Cargo.toml` (ex.: `0.2.0`) e faça commit.
+2. Rode `build-release.bat`. Ele limpa `target\dist`, gera os binários e o `SHA256SUMS`, pede a senha da chave, assina
+   (`SHA256SUMS.minisig`, com o comentário `deployer v0.2.0`) e confere a assinatura com o `minisign.pub` do repositório.
+3. No GitHub, crie a release com a tag `v0.2.0` e anexe todos os arquivos de `target\dist`. As notas da release aparecem
+   na aba Atualizações. Marque *pre-release* nas versões de teste: elas aparecem na lista, mas não contam como versão nova
+   (nem para o `install.sh` sem `--version`).
+
+O [install.sh](#instalação-pelo-script) precisa do `deployer-linux-x64` na release: gere-a com o `cargo-zigbuild` e o
+`zig` no PATH. O comando de instalação baixa o script do branch `master`, então ele só vale depois de chegar lá (com o
+git flow, ao fechar a release).
+
+A assinatura vale só para a versão assinada: uma release antiga republicada com tag nova é recusada.
+
 ## Desenvolvimento
 `cargo test` roda os testes de banco, runner e API.
 
@@ -846,6 +1002,7 @@ src/
   pipelines/         pipelines, ações, variáveis e o webhook de push (webhook.rs)
   runs/              execuções, logs, mudanças (changeset.rs) e o executor:
     runner/          fila e grupos (mod.rs), processos (shell.rs), Teams/Telegram (notify.rs)
+  update/            atualização pelo app: releases do GitHub, assinatura, troca de binário e o supervisor
 build.rs             compila a interface e embute ui/dist
 ui/src/
   api/               cliente HTTP (client.ts) e tipos da API (types.ts, espelham os modelos Rust)

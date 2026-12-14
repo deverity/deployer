@@ -6,7 +6,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-pub(super) const MASK: &str = "********";
+pub(crate) const MASK: &str = "********";
 const DEFAULT_ADDR: &str = "0.0.0.0:8099";
 static CONFIG_WRITE: Mutex<()> = Mutex::new(());
 static ORIGINAL_PATH: OnceLock<OsString> = OnceLock::new();
@@ -18,9 +18,13 @@ pub(crate) struct FileConfig {
     pub token: Option<String>,
     pub extra_path: Option<Vec<String>>,
     pub trusted_proxies: Option<Vec<String>>,
+    /// Repositorio `dono/nome` das releases do atualizador (update/); ausente = padrao.
+    pub update_repo: Option<String>,
+    /// Token do GitHub para ler releases de repositorio privado.
+    pub update_token: Option<String>,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Source {
     Env,
@@ -168,7 +172,7 @@ pub(crate) fn load(data: &Path) -> Result<FileConfig> {
     })
 }
 
-pub(super) fn update<E>(
+pub(crate) fn update<E>(
     data: &Path,
     edit: impl FnOnce(FileConfig) -> Result<FileConfig, E>,
 ) -> Result<FileConfig, E>
@@ -184,7 +188,7 @@ where
     Ok(file)
 }
 
-pub(super) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     let write = || -> Result<()> {
         let mut random = [0; 16];
         getrandom::fill(&mut random)

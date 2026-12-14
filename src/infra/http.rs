@@ -25,6 +25,9 @@
 //! GET  /api/setup/jobs/{job}      -> status e log da instalacao.
 //! GET  /api/setup/service         -> texto e instrucoes de instalacao do servico.
 //!
+//! ATUALIZACAO (admin; veja update/api.rs): GET /api/update, POST /api/update/check,
+//! PUT /api/update/settings, POST /api/update/install, POST /api/update/rollback.
+//!
 //! AUTENTICACAO das demais rotas /api: cookie `deployer_session` (sessao valida e usuario ativo) OU
 //! `Authorization: Bearer <DEPLOYER_TOKEN>` (token de automacao; age como admin, nome "api").
 //! Sem nada valido -> 401. Logado sem permissao -> 403 "Sem permissao".
@@ -102,7 +105,7 @@
 use crate::infra::db::Db;
 use crate::infra::events::Events;
 use crate::runs::runner::Runner;
-use crate::{activity, integrations, pipelines, projects, runs, setup, users};
+use crate::{activity, integrations, pipelines, projects, runs, setup, update, users};
 use anyhow::Result;
 use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Request, State};
@@ -150,6 +153,7 @@ pub fn router(state: AppState) -> Router {
         .merge(runs::api::routes())
         .merge(integrations::api::routes())
         .merge(activity::api::routes())
+        .merge(update::api::routes())
         .fallback(|| async { ApiError::not_found("rota nao encontrada") })
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(

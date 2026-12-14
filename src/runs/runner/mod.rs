@@ -94,6 +94,8 @@ pub struct Runner {
 struct State {
     queues: HashMap<Id, Arc<AsyncMutex<()>>>,
     runs: HashMap<Id, ActiveRun>,
+    /// O deployer esta trocando de versao (update/): execucoes novas sao recusadas.
+    updating: bool,
 }
 
 struct ActiveRun {
@@ -255,6 +257,9 @@ impl Runner {
         unless_queued: bool,
     ) -> Result<Option<Run>> {
         let mut state = self.state.lock().unwrap();
+        if state.updating {
+            anyhow::bail!("O deployer está trocando de versão; tente de novo em instantes");
+        }
         if unless_queued && queued(&state, pipeline.id) {
             tracing::info!(pipeline_id = pipeline.id, "ja tem run na fila");
             return Ok(None);
@@ -374,6 +379,26 @@ impl Runner {
             drop(queue);
         });
         Ok(Some(run))
+    }
+
+    /// Execucoes em andamento ou esperando a vez (inclui as paradas em aprovacao).
+    pub(crate) fn active_runs(&self) -> usize {
+        self.state.lock().unwrap().runs.len()
+    }
+
+    /// Recusa execucoes novas para trocar de versao. Err(quantas) se ainda ha execucoes ativas.
+    pub(crate) fn pause_for_update(&self) -> Result<(), usize> {
+        let mut state = self.state.lock().unwrap();
+        if !state.runs.is_empty() {
+            return Err(state.runs.len());
+        }
+        state.updating = true;
+        Ok(())
+    }
+
+    /// A troca de versao falhou: volta a aceitar execucoes.
+    pub(crate) fn resume_after_update(&self) {
+        self.state.lock().unwrap().updating = false;
     }
 
     /// true se havia algo para cancelar.

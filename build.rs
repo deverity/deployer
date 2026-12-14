@@ -22,6 +22,7 @@ fn main() {
         println!("cargo:rerun-if-changed={p}");
     }
     println!("cargo:rerun-if-env-changed=DEPLOYER_SKIP_UI_BUILD");
+    embed_update_key();
 
     let ui = Path::new("ui");
     let dist = ui.join("dist");
@@ -66,6 +67,27 @@ fn main() {
     out.push_str("];\n");
     let dest = PathBuf::from(env::var("OUT_DIR").unwrap()).join("ui_assets.rs");
     fs::write(dest, out).unwrap();
+}
+
+/// Chave publica do atualizador (src/update/verify.rs): a linha base64 do minisign.pub da raiz.
+/// O arquivo existe sempre no repositorio; sem a linha da chave, o binario nao instala atualizacoes.
+fn embed_update_key() {
+    println!("cargo:rerun-if-changed=minisign.pub");
+    let key = fs::read_to_string("minisign.pub")
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with("untrusted comment:"))
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    if key.is_empty() {
+        println!(
+            "cargo:warning=minisign.pub sem chave: este binario nao instala atualizacoes pelo app"
+        );
+    }
+    println!("cargo:rustc-env=DEPLOYER_UPDATE_PUBKEY={key}");
 }
 
 fn npm() -> &'static str {
