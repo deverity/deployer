@@ -2,8 +2,10 @@
 import { computed, nextTick, onMounted, reactive, ref, type Component } from 'vue';
 import { api, ApiError } from '@/api/client';
 import { emptyAction, type Action, type ActionGroup, type ActionKind, type Integration, type IntegrationKind, type Id } from '@/api/types';
+import CodeEditor from '@/components/ui/CodeEditor.vue';
 import ModalDialog from '@/components/ui/ModalDialog.vue';
 import { combine, issue, type FieldIssue, type Validation } from '@/lib/fieldIssues';
+import { shellLang } from '@/lib/highlight';
 import { toast } from '@/lib/toast';
 import ActionNode from './ActionNode.vue';
 import VarChips from './VarChips.vue';
@@ -135,11 +137,6 @@ function insertAt(ta: HTMLTextAreaElement | undefined, cur: string, text: string
 function setParam(key: 'parse_mode' | 'attach_log', value: string) {
   draft.params = { ...draft.params, [key]: value };
 }
-function onTab(ev: KeyboardEvent) {
-  if (ev.key !== 'Tab' || ev.shiftKey) return;
-  ev.preventDefault();
-  insertAt(ev.target as HTMLTextAreaElement, scriptShell.value, '  ', v => (scriptShell.value = v));
-}
 
 async function doSave() {
   if (step.value === 'pick') return 'Escolha o tipo da ação.';
@@ -258,7 +255,7 @@ async function doSave() {
 
       <div v-if="kind === 'shell'" class="pane">
         <div class="fld" data-field="script"><label>Script <span class="req-mark" aria-hidden="true" style="color: var(--err)">*</span></label>
-          <textarea v-model="scriptShell" class="code" spellcheck="false" placeholder="git fetch origin develop&#10;git reset --hard FETCH_HEAD&#10;./bin/cake migrations migrate" @keydown="onTab" />
+          <CodeEditor v-model="scriptShell" :lang="shellLang(draft.shell, scriptShell)" indent placeholder="git fetch origin develop&#10;git reset --hard FETCH_HEAD&#10;./bin/cake migrations migrate" />
           <div class="hint">Cada linha roda no shell escolhido, na máquina do Deployer. As variáveis do pipeline e as <code>DEPLOYER_*</code> estão no ambiente.</div></div>
         <div class="two">
           <div class="fld" data-field="workdir"><label>Pasta</label><input :value="draft.workdir || ''" type="text" placeholder="Pasta do pipeline" style="font-family: var(--mono)" @input="draft.workdir = ($event.target as HTMLInputElement).value" /></div>

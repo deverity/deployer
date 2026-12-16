@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { EnvVar } from '@/api/types';
 import type { FieldIssue } from '@/lib/fieldIssues';
+import { fileLang } from '@/lib/highlight';
+import CodeEditor from './CodeEditor.vue';
 
 const props = defineProps<{ row: EnvVar; index: number; placeholder?: string; issues?: FieldIssue[] }>();
 const emit = defineEmits<{ clearIssue: [field: string] }>();
@@ -13,7 +15,7 @@ const error = (name: 'value' | 'file_mode') => props.issues?.find(it => it.field
     <input v-if="!row.kind || row.kind === 'text'" v-model="row.value"
       :data-field="field('value')" :type="row.secret ? 'password' : 'text'" :placeholder="placeholder"
       :aria-label="`Valor da variável ${index + 1}`" autocomplete="off" @input="emit('clearIssue', field('value'))" />
-    <textarea v-else v-model="row.value" :data-field="field('value')" rows="3" class="code" spellcheck="false"
+    <CodeEditor v-else v-model="row.value" :lang="row.kind === 'ssh_key' ? 'text' : fileLang(row.value)" compact :data-field="field('value')" rows="3"
       autocomplete="off" :aria-label="`Valor da variável ${index + 1}`"
       :placeholder="placeholder ?? (row.kind === 'ssh_key' ? '-----BEGIN OPENSSH PRIVATE KEY-----' : 'Conteúdo do arquivo')"
       @input="emit('clearIssue', field('value'))" />
@@ -30,7 +32,6 @@ const error = (name: 'value' | 'file_mode') => props.issues?.find(it => it.field
 </template>
 
 <style scoped>
-.code { min-height: 0; }
 .file-mode { margin-top: 6px; }
 .file-mode label { display: flex; align-items: center; gap: 8px; }
 .file-mode input { width: 5em; }

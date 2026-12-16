@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { api, errMsg } from '@/api/client';
 import type { ServiceInfo, SetupConfig } from '@/api/types';
+import { highlight } from '@/lib/highlight';
 import { copyText } from '@/lib/prefs';
 import { toast } from '@/lib/toast';
 import AppIcon from '@/components/ui/AppIcon.vue';
@@ -11,6 +12,8 @@ const restartNeeded = ref(false);
 const serviceError = ref('');
 const configError = ref('');
 const loading = ref(false);
+const isPs1 = computed(() => !!service.value?.filename.toLowerCase().endsWith('.ps1'));
+const contentHtml = computed(() => highlight(service.value?.content ?? '', isPs1.value ? 'powershell' : 'ini'));
 
 async function load() {
   loading.value = true;
@@ -37,8 +40,7 @@ async function copyService() {
 
 function download() {
   if (!service.value) return;
-  const ps1 = service.value.filename.toLowerCase().endsWith('.ps1');
-  const content = ps1 ? `\uFEFF${service.value.content}` : service.value.content;
+  const content = isPs1.value ? `\uFEFF${service.value.content}` : service.value.content;
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
@@ -65,7 +67,7 @@ function download() {
           <button type="button" class="btn" @click="copyService"><AppIcon name="copy" />Copiar</button>
           <button type="button" class="btn" @click="download"><AppIcon name="download" />Baixar</button>
         </div>
-        <pre class="setup-code" tabindex="0" aria-label="Conteúdo do serviço">{{ service.content }}</pre>
+        <pre class="setup-code code-view" tabindex="0" aria-label="Conteúdo do serviço" v-html="contentHtml" />
         <p class="setup-instructions">{{ service.instructions }}</p>
         <ul v-if="service.warnings.length" class="setup-warning">
           <li v-for="warning in service.warnings" :key="warning">{{ warning }}</li>

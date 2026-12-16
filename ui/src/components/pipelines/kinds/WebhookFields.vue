@@ -1,12 +1,15 @@
 <script setup lang="ts">
 // Campos da acao Webhook HTTP: metodo, URL, cabecalhos e corpo.
-import { nextTick, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import type { Action } from '@/api/types';
+import CodeEditor from '@/components/ui/CodeEditor.vue';
 import { issue, type Validation } from '@/lib/fieldIssues';
 import VarChips from '../VarChips.vue';
 const props = defineProps<{ action: Action }>();
 const p = props.action.params;
-const bodyEl = ref<HTMLTextAreaElement>();
+const bodyEl = ref<InstanceType<typeof CodeEditor>>();
+// sem Content-Type o servidor manda application/json
+const bodyLang = computed(() => (!p.content_type?.trim() || /json/i.test(p.content_type) ? 'json' : 'text'));
 onMounted(() => { if (!p.method) p.method = 'POST'; });
 defineExpose({
   validate: (): Validation => {
@@ -18,14 +21,6 @@ defineExpose({
     return null;
   },
 });
-function insert(t: string) {
-  const ta = bodyEl.value;
-  const cur = props.action.script;
-  const s = ta?.selectionStart ?? cur.length;
-  const e = ta?.selectionEnd ?? s;
-  props.action.script = cur.slice(0, s) + t + cur.slice(e);
-  nextTick(() => { if (ta) { ta.focus(); ta.selectionStart = ta.selectionEnd = s + t.length; } });
-}
 </script>
 
 <template>
@@ -45,9 +40,9 @@ function insert(t: string) {
       <div class="fld" data-field="params.expect_status"><label>Status esperado</label><input v-model="p.expect_status" type="text" placeholder="2xx" style="font-family: var(--mono)" /><div class="hint">Ex.: <code>2xx</code>, <code>200</code> ou <code>200,204</code>.</div></div>
     </div>
     <div class="fld" data-field="script" style="margin-top: 16px"><label>Corpo</label>
-      <textarea ref="bodyEl" v-model="action.script" class="code" spellcheck="false" rows="5" placeholder="{&quot;pipeline&quot;: &quot;${DEPLOYER_PIPELINE}&quot;, &quot;status&quot;: &quot;${DEPLOYER_STATUS}&quot;}" />
+      <CodeEditor ref="bodyEl" v-model="action.script" :lang="bodyLang" rows="5" placeholder="{&quot;pipeline&quot;: &quot;${DEPLOYER_PIPELINE}&quot;, &quot;status&quot;: &quot;${DEPLOYER_STATUS}&quot;}" />
       <div class="hint">Com Content-Type JSON, cada <code>${VAR}</code> entra escapada para string JSON: use-a entre aspas. Variável inexistente ou vazia na URL falha o passo.</div>
       <div class="hint">Clique numa variável para inserir:</div>
-      <VarChips @insert="insert" /></div>
+      <VarChips @insert="t => bodyEl?.insert(t)" /></div>
   </div>
 </template>
