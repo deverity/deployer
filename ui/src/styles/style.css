@@ -12,6 +12,9 @@
   --shadow-lg: 0 16px 48px rgba(16, 16, 24, .18), 0 2px 6px rgba(16, 16, 24, .08);
   --ring: 0 0 0 3px rgba(91, 91, 214, .22);
   --term-bg: #0c0e13; --term-bar: #12151c; --term-text: #d6d6dc; --term-muted: #5c6270; --term-line: #191d26; --term-hover: #141822;
+  /* Monokai: scripts e arquivos (CodeEditor e .code-view), igual nos dois temas */
+  --mk-bg: #272822; --mk-border: #3b3c35; --mk-selection: #49483e; --mk-text: #f8f8f2; --mk-comment: #908c78;
+  --mk-string: #e6db74; --mk-keyword: #f92672; --mk-command: #a6e22e; --mk-builtin: #66d9ef; --mk-variable: #fd971f; --mk-constant: #ae81ff;
   --r: 10px; --r-sm: 7px;
   --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
   --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -533,9 +536,15 @@ select { padding-right: 28px; appearance: none; background-image: url("data:imag
 textarea { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.5; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-textarea.code { font-family: var(--mono); font-size: 12.5px; min-height: 230px; tab-size: 2; background: var(--term-bg); color: var(--term-text); border-color: #1d2029; }
-textarea.code:focus { border-color: var(--accent); }
 textarea.mono { font-family: var(--mono); font-size: 12.5px; }
+/* realce de codigo (lib/highlight.ts): so cor, para nao mudar a largura das letras no CodeEditor */
+.tk-c { color: var(--mk-comment); }
+.tk-s { color: var(--mk-string); }
+.tk-k, .tk-o { color: var(--mk-keyword); }
+.tk-f { color: var(--mk-command); }
+.tk-b { color: var(--mk-builtin); }
+.tk-v { color: var(--mk-variable); }
+.tk-n { color: var(--mk-constant); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .check { display: flex; align-items: center; gap: 9px; font-size: 13.5px; cursor: pointer; user-select: none; }
 .check input { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
@@ -620,6 +629,7 @@ td[data-field][data-error] { vertical-align: top; }
 .setup-tool { display: grid; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
 .setup-body .hint { color: var(--muted); font-size: 13px; }
 .setup-code { overflow: auto; max-height: 20rem; padding: 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--panel-2); font: 12px/1.5 var(--mono); }
+.setup-code.code-view { background: var(--mk-bg); border-color: var(--mk-border); color: var(--mk-text); color-scheme: dark; }
 .setup-warning { margin: 0; padding: 10px 12px; border-radius: var(--r); background: var(--warn-soft); color: var(--warn); }
 ul.setup-warning { padding-left: 30px; }
 .setup-instructions { white-space: pre-wrap; }
