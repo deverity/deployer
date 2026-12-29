@@ -1,6 +1,6 @@
 [package]
 name = "deployer"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 description = "Pipelines de deploy com interface web interativa, num unico binario (sem Docker, sem VM)."
 
